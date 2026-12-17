@@ -1,0 +1,100 @@
+
+name: Financial Control CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  backend:
+    name: Backend - Test and package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Test and package backend
+        run: mvn -B -f backend/pom.xml verify
+
+  frontend:
+    name: Frontend - Install and build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend/web
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend/web
+        run: npm run build
+
+  docker:
+    name: Docker - Validate and build images
+    runs-on: ubuntu-latest
+    needs:
+      - backend
+      - frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose
+        run: docker compose -f infrastructure/docker-compose.yml config --quiet
+
+      - name: Build Docker images
+        run: docker compose -f infrastructure/docker-compose.yml build backend frontend-build
+
+      - name: Start application
+        run: docker compose -f infrastructure/docker-compose.yml up -d
+
+      - name: Smoke test
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail http://localhost:8080/api/health; then
+              echo "Application is responding!"
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          docker compose -f infrastructure/docker-compose.yml logs
+          exit 1
+
+      - name: Stop containers
+        if: always()
+        run: docker compose -f infrastructure/docker-compose.yml down -v

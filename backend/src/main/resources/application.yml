@@ -1,0 +1,30 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: financial-control
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/financial_control}
+    username: ${DATABASE_USERNAME:financial}
+    password: ${DATABASE_PASSWORD:financial_local_only}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
